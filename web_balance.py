@@ -73,7 +73,12 @@ def create_billing_window(parent):
             self.reading = False
             self.attempts = 0
             self.generation = 0
-            self.setStyleSheet('QDialog {background:#faf9f6;} QLabel {color:#67577f;} QPushButton {padding:7px 12px;}')
+            self.setStyleSheet(
+                'QDialog {background:#11141C; color:#EDF2F7;} '
+                'QLabel {color:#CBD5E1;} '
+                'QPushButton {background:rgba(255,255,255,0.08); color:#E2E8F0; border:1px solid rgba(255,255,255,0.10); border-radius:8px; padding:7px 12px;} '
+                'QPushButton:hover {background:rgba(255,255,255,0.14); color:#FFFFFF;}'
+            )
             layout = QVBoxLayout(self)
             layout.addWidget(QLabel('请登录并选择 API Key 所属组织，再点击“使用当前组织余额”。登录仅在本次运行中保留。'))
             actions = QHBoxLayout()

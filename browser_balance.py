@@ -219,9 +219,25 @@ def create_browser_dialog(parent, bridge):
 
     dialog = QDialog(parent)
     dialog.setWindowTitle('连接 Chrome · API 余额')
-    dialog.resize(540, 340)
-    dialog.setStyleSheet('QDialog {background:#faf9f6;} QLabel {color:#292b3b;} QPushButton {padding:8px;}')
+    dialog.resize(540, 360)
+    dialog.setStyleSheet("""
+        QDialog { background: #11141C; color: #EDF2F7; font-family: 'Inter', 'Noto Sans CJK SC', 'Noto Sans', sans-serif; font-size: 12px; }
+        QLabel { color: #CBD5E1; background: transparent; }
+        QLabel#Title { color: #F8FAFC; font-size: 14px; font-weight: 700; }
+        QLabel#Muted { color: #838DA4; font-size: 11px; }
+        QLabel#StatusPill { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 7px 10px; color: #7DD3FC; }
+        QLineEdit { background: rgba(255, 255, 255, 0.055); color: #E2E8F0; border: 1px solid rgba(255, 255, 255, 0.11); border-radius: 8px; padding: 7px 10px; font-family: monospace; font-size: 11.5px; }
+        QPushButton { background: rgba(255, 255, 255, 0.075); color: #E2E8F0; border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 9px; padding: 8px 12px; font-weight: 500; }
+        QPushButton:hover { background: rgba(255, 255, 255, 0.13); color: #FFFFFF; }
+        QPushButton#Primary { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(99, 102, 241, 0.28), stop:1 rgba(56, 189, 248, 0.22)); border: 1px solid rgba(129, 140, 248, 0.38); color: #F1F5F9; font-weight: 600; }
+        QPushButton#Primary:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(99, 102, 241, 0.42), stop:1 rgba(56, 189, 248, 0.34)); border-color: rgba(125, 211, 252, 0.55); color: #FFFFFF; }
+    """)
     layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(20, 18, 20, 18)
+    layout.setSpacing(10)
+    header = QLabel('连接 Chrome 扩展 · 同步 OpenAI 组织余额')
+    header.setObjectName('Title')
+    layout.addWidget(header)
     for text in [
         '1. 在系统 Chrome 打开 chrome://extensions，开启“开发者模式”，加载下面的扩展文件夹。',
         '2. 在 Chrome 登录 OpenAI 余额页，选择 API Key 所属组织，点击扩展图标。',
@@ -238,14 +254,17 @@ def create_browser_dialog(parent, bridge):
     code.setReadOnly(True)
     layout.addWidget(code)
     copy = QPushButton('复制连接码')
+    copy.setObjectName('Primary')
     copy.clicked.connect(lambda: QApplication.clipboard().setText(bridge.pairing_code))
     layout.addWidget(copy)
     website = QPushButton('在默认浏览器打开 OpenAI 余额页')
     website.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(BILLING_URL)))
     layout.addWidget(website)
     note = QLabel('Codex 使用 ChatGPT 账号时暂停网页查询。使用官方 API 时，每分钟刷新已打开的余额页；关闭页面后暂停，不会重新打开浏览器。')
+    note.setObjectName('Muted')
     note.setWordWrap(True)
     layout.addWidget(note)
     dialog.status = QLabel('等待 Chrome 扩展连接…')
+    dialog.status.setObjectName('StatusPill')
     layout.addWidget(dialog.status)
     return dialog

@@ -7,8 +7,8 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, QRectF, QSize, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QMenu, QComboBox,
 )
 
-from widgets import PetScene, WindowDrag, ProviderSelector
+from widgets import GlassSurface, PetScene, ProviderSelector, WindowDrag, status_palette
 
 from providers import refresh_all, save_deepseek_key, delete_deepseek_key
 import preferences
@@ -25,33 +25,242 @@ if QApplication.instance() is None:
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
 
 APP_DIR = Path(__file__).resolve().parent
+CHECK_ICON = (APP_DIR / "assets" / "check.svg").as_posix()
+CHEVRON_ICON = (APP_DIR / "assets" / "chevron-down.svg").as_posix()
+CHEVRON_UP_ICON = (APP_DIR / "assets" / "chevron-up.svg").as_posix()
 COLOR = {
-    "bg": "#faf9f6", "panel": "#ffffff", "panel2": "#eeeaf8",
-    "text": "#292b3b", "muted": "#848494", "accent": "#8271c7",
-    "warning": "#ca934c", "danger": "#cf7384", "line": "#e7e5ed",
+    "bg": "#11141C", "panel": "#191D28", "panel2": "#222738",
+    "text": "#EDF2F7", "muted": "#838DA4", "accent": "#38BDF8",
+    "indigo": "#6366F1", "warning": "#FBBF24", "danger": "#FB7185",
+    "line": "rgba(255, 255, 255, 0.085)",
 }
+MENU_STYLE = """
+QMenu {
+    background: #161A24;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 12px;
+    padding: 5px;
+    color: #E2E8F0;
+    font-size: 12px;
+}
+QMenu::item {
+    padding: 7px 14px;
+    border-radius: 7px;
+    background: transparent;
+}
+QMenu::item:selected {
+    background: rgba(99, 102, 241, 0.24);
+    color: #FFFFFF;
+}
+QMenu::item:disabled {
+    color: #6B758B;
+    background: transparent;
+}
+QMenu::separator {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.08);
+    margin: 4px 8px;
+}
+"""
 STYLE = f"""
-QWidget {{ font-family: 'Noto Sans CJK SC', 'Noto Sans', 'Sans Serif'; color: {COLOR['text']}; font-size: 12px; }}
-QWidget#Root {{ background: {COLOR['bg']}; border: 1px solid {COLOR['line']}; border-radius: 18px; }}
-QFrame#Card {{ background: white; border: 1px solid {COLOR['line']}; border-radius: 14px; }}
-QLabel#Muted {{ color: {COLOR['muted']}; }}
-QLabel#Title {{ font-size: 15px; font-weight: 700; }}
-QLabel#Section {{ font-size: 12px; font-weight: 600; }}
-QLabel#Accent {{ color: {COLOR['accent']}; font-weight: 600; }}
-QPushButton {{ background: #f0edf6; border: none; border-radius: 8px; padding: 7px 10px; }}
-QPushButton:hover {{ background: #e4dff1; }}
-QPushButton#Primary {{ background: #8271c7; color: white; font-weight: 600; }}
-QProgressBar {{ border: none; background: #eeedf2; height: 6px; border-radius: 3px; }}
-QProgressBar::chunk {{ background: {COLOR['accent']}; border-radius: 3px; }}
-QLineEdit {{ background: white; border: 1px solid {COLOR['line']}; border-radius: 8px; padding: 8px; }}
-QComboBox {{ background: white; border: 1px solid {COLOR['line']}; border-radius: 10px; padding: 8px 10px; min-height: 18px; }}
-QComboBox::drop-down {{ border: none; width: 24px; }}
-QComboBox QAbstractItemView {{ background: white; color: #292b3b; selection-background-color: #eeeaf8; selection-color: #655298; }}
-QScrollArea {{ border: none; background: transparent; }}
-QScrollBar:vertical {{background: transparent; width: 5px;}}
-QScrollBar::handle:vertical {{background: #d2cbdc; min-height: 24px; border-radius: 2px;}}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height: 0px;}}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{background: none;}}
+QWidget {{
+    font-family: 'Inter', 'Noto Sans CJK SC', 'Noto Sans', 'Sans Serif';
+    color: {COLOR['text']};
+    font-size: 12px;
+}}
+QDialog {{
+    background: {COLOR['bg']};
+}}
+QFrame#Card {{
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.085);
+    border-radius: 14px;
+}}
+QFrame#Divider {{
+    background: rgba(255, 255, 255, 0.08);
+    border: none;
+    max-height: 1px;
+}}
+QLabel {{
+    background: transparent;
+}}
+QLabel#Muted {{
+    color: {COLOR['muted']};
+    font-size: 11px;
+}}
+QLabel#Title {{
+    font-size: 15px;
+    font-weight: 700;
+    color: #F8FAFC;
+}}
+QLabel#Section {{
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #F1F5F9;
+}}
+QLabel#Accent {{
+    color: #7DD3FC;
+    font-weight: 600;
+    font-size: 13px;
+}}
+QLabel#BigBalance {{
+    color: #F8FAFC;
+    font-size: 18px;
+    font-weight: 700;
+}}
+QPushButton {{
+    background: rgba(255, 255, 255, 0.075);
+    color: #E2E8F0;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-weight: 500;
+}}
+QPushButton:hover {{
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #FFFFFF;
+}}
+QPushButton:pressed {{
+    background: rgba(255, 255, 255, 0.06);
+}}
+QPushButton:disabled {{
+    background: rgba(255, 255, 255, 0.04);
+    color: #64748B;
+    border-color: rgba(255, 255, 255, 0.05);
+}}
+QPushButton#Primary {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(99, 102, 241, 0.28), stop:1 rgba(56, 189, 248, 0.22));
+    border: 1px solid rgba(129, 140, 248, 0.38);
+    color: #F1F5F9;
+    font-weight: 600;
+}}
+QPushButton#Primary:hover {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(99, 102, 241, 0.42), stop:1 rgba(56, 189, 248, 0.34));
+    border-color: rgba(125, 211, 252, 0.55);
+    color: #FFFFFF;
+}}
+QPushButton#Primary:disabled {{
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.40);
+    border-color: rgba(255, 255, 255, 0.07);
+}}
+QPushButton#IconBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 11px;
+    padding: 0;
+    color: #8E98B0;
+    font-size: 15px;
+    font-weight: 600;
+}}
+QPushButton#IconBtn:hover {{
+    background: rgba(255, 255, 255, 0.10);
+    color: #F8FAFC;
+}}
+QProgressBar {{
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    height: 6px;
+    border-radius: 3px;
+}}
+QProgressBar::chunk {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #34D399, stop:1 #38BDF8);
+    border-radius: 3px;
+}}
+QLineEdit {{
+    background: rgba(255, 255, 255, 0.055);
+    color: #F1F5F9;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 9px;
+    padding: 8px 10px;
+    selection-background-color: rgba(99, 102, 241, 0.45);
+}}
+QLineEdit:focus {{
+    border-color: rgba(129, 140, 248, 0.7);
+    background: rgba(255, 255, 255, 0.075);
+}}
+QComboBox {{
+    background: rgba(255, 255, 255, 0.07);
+    color: #F1F5F9;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 8px;
+    padding: 6px 10px;
+    min-height: 18px;
+}}
+QComboBox:hover {{
+    background: rgba(255, 255, 255, 0.11);
+    border-color: rgba(255, 255, 255, 0.18);
+}}
+QComboBox::drop-down {{
+    border: none;
+    width: 22px;
+}}
+QComboBox::down-arrow {{
+    image: url("{CHEVRON_ICON}");
+    width: 10px;
+    height: 6px;
+}}
+QComboBox QAbstractItemView {{
+    background: #171B26;
+    color: #E2E8F0;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 4px;
+    selection-background-color: rgba(99, 102, 241, 0.28);
+    selection-color: #FFFFFF;
+    outline: none;
+}}
+QCheckBox {{
+    spacing: 8px;
+    color: #E2E8F0;
+}}
+QCheckBox::indicator {{
+    width: 16px;
+    height: 16px;
+    border-radius: 5px;
+    border: 1.5px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.05);
+}}
+QCheckBox::indicator:hover {{
+    border-color: rgba(129, 140, 248, 0.7);
+}}
+QCheckBox::indicator:checked {{
+    background: #6366F1;
+    border-color: #818CF8;
+    image: url("{CHECK_ICON}");
+}}
+QScrollArea {{
+    border: none;
+    background: transparent;
+}}
+QScrollBar:vertical {{
+    background: transparent;
+    width: 4px;
+    margin: 2px 0;
+}}
+QScrollBar::handle:vertical {{
+    background: rgba(255, 255, 255, 0.18);
+    min-height: 24px;
+    border-radius: 2px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background: rgba(255, 255, 255, 0.30);
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+    height: 0px;
+}}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+    background: none;
+}}
+QToolTip {{
+    background: #171B26;
+    color: #E2E8F0;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 6px 9px;
+    font-size: 11px;
+}}
 """
 
 
@@ -132,17 +341,23 @@ class KeyDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("DeepSeek API Key")
-        self.setMinimumWidth(390)
+        self.setMinimumWidth(400)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("输入你的 DeepSeek API Key"))
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+        title = QLabel("输入你的 DeepSeek API Key")
+        title.setObjectName("Title")
+        layout.addWidget(title)
         layout.addWidget(caption("仅保存在本机系统密钥环中；不会写入配置文件。已设置环境变量时，优先使用环境变量。"))
         self.edit = QLineEdit()
         self.edit.setPlaceholderText("sk-...")
         self.edit.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(self.edit)
-        self.setStyleSheet(f"QDialog {{background:{COLOR['bg']};}}" + STYLE)
+        self.setStyleSheet(STYLE)
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        btns.button(QDialogButtonBox.StandardButton.Save).setText("保存")
+        save_btn = btns.button(QDialogButtonBox.StandardButton.Save)
+        save_btn.setText("保存")
+        save_btn.setObjectName("Primary")
         btns.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         btns.accepted.connect(self.accept)
         btns.rejected.connect(self.reject)
@@ -153,22 +368,33 @@ class UsageRow(QWidget):
     def __init__(self, title, window, parent=None):
         super().__init__(parent)
         v = QVBoxLayout(self)
-        v.setContentsMargins(0, 2, 0, 5)
-        v.setSpacing(5)
+        v.setContentsMargins(0, 3, 0, 6)
+        v.setSpacing(6)
         remaining = window["remaining"]
         header = QHBoxLayout()
-        header.addWidget(QLabel(title))
+        header.setContentsMargins(0, 0, 0, 0)
+        name_lbl = QLabel(title)
+        name_lbl.setStyleSheet("color: #CBD5E1; font-weight: 500;")
+        header.addWidget(name_lbl)
         header.addStretch()
+        if remaining > 25:
+            text_color = COLOR["accent"]
+            chunk_grad = "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #34D399, stop:1 #38BDF8)"
+        elif remaining > 10:
+            text_color = COLOR["warning"]
+            chunk_grad = "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FBBF24, stop:1 #F97316)"
+        else:
+            text_color = COLOR["danger"]
+            chunk_grad = "qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #FB7185, stop:1 #EF4444)"
         x = QLabel(f"剩余 {remaining:.1f}%")
-        x.setStyleSheet(f"color: {COLOR['accent'] if remaining > 25 else COLOR['warning'] if remaining > 10 else COLOR['danger']}; font-weight: 700;")
+        x.setStyleSheet(f"color: {text_color}; font-weight: 700;")
         header.addWidget(x)
         v.addLayout(header)
         bar = QProgressBar()
         bar.setTextVisible(False)
         bar.setRange(0, 1000)
         bar.setValue(round(remaining * 10))
-        color = COLOR['accent'] if remaining > 25 else COLOR['warning'] if remaining > 10 else COLOR['danger']
-        bar.setStyleSheet(f"QProgressBar::chunk {{ background: {color}; border-radius: 4px; }}")
+        bar.setStyleSheet(f"QProgressBar::chunk {{ background: {chunk_grad}; border-radius: 3px; }}")
         bar.setFixedHeight(6)
         v.addWidget(bar)
         v.addWidget(caption(f"下次重置：{format_date(window.get('resets_at'))}"))
@@ -200,76 +426,110 @@ class UsagePet(QWidget):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 4)
-        self.root = QWidget()
+        self.root = GlassSurface()
         self.root.setObjectName("Root")
         outer.addWidget(self.root)
         self.root_layout = QVBoxLayout(self.root)
-        self.root_layout.setContentsMargins(10, 8, 10, 8)
+        self.root_layout.setContentsMargins(11, 8, 10, 8)
         self.root_layout.setSpacing(8)
         ribbon = QWidget()
         ribbon.setFixedHeight(64)
         ribbon_layout = QHBoxLayout(ribbon)
         ribbon_layout.setContentsMargins(0, 0, 0, 0)
-        ribbon_layout.setSpacing(9)
+        ribbon_layout.setSpacing(10)
         self.scene = PetScene()
-        self.scene.setFixedSize(58, 60)
+        self.scene.setFixedSize(54, 56)
         self.drag.attach(self.scene)
         ribbon_layout.addWidget(self.scene)
         text = QVBoxLayout()
-        text.setContentsMargins(0, 0, 0, 0)
-        text.setSpacing(0)
+        text.setContentsMargins(0, 1, 0, 1)
+        text.setSpacing(1)
         top = QHBoxLayout()
-        top.setSpacing(0)
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(4)
         self.provider_selector = ProviderSelector()
         self.provider_selector.addItem("Codex", "codex")
         self.provider_selector.addItem("DeepSeek", "deepseek")
         self.provider_selector.addItem("OpenAI API", "openai")
-        arrow = (APP_DIR / "assets" / "chevron-down.svg").as_posix()
         self.provider_selector.setStyleSheet(f"""
-            QComboBox {{background:#eeeaf5; border:1px solid #e3ddef; border-radius:7px;
-                padding:0px 2px 0px 8px; min-height:0px; font-size:13px; font-weight:600; color:#67577f;}}
-            QComboBox:hover {{background:#e6e0f1; border-color:#c9bcdf;}}
-            QComboBox:focus {{border-color:#a28cc5;}}
-            QComboBox::drop-down {{subcontrol-origin:padding; subcontrol-position:top right; width:18px; border:none;}}
-            QComboBox::down-arrow {{image:url("{arrow}"); width:10px; height:6px;}}
-            QComboBox QAbstractItemView {{font-size:13px; padding:5px; min-width:180px;
-                background:#faf9f6; border:1px solid #dfd8ea; selection-background-color:#e9e2f4;}}
+            QComboBox {{
+                background: rgba(255, 255, 255, 0.075);
+                border: 1px solid rgba(255, 255, 255, 0.085);
+                border-radius: 7px;
+                padding: 0px 4px 0px 8px;
+                min-height: 0px;
+                font-size: 11.5px;
+                font-weight: 600;
+                color: #E2E8F0;
+            }}
+            QComboBox:hover {{
+                background: rgba(255, 255, 255, 0.125);
+                border-color: rgba(255, 255, 255, 0.16);
+                color: #FFFFFF;
+            }}
+            QComboBox::drop-down {{
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 18px;
+                border: none;
+            }}
+            QComboBox::down-arrow {{
+                image: url("{CHEVRON_ICON}");
+                width: 9px;
+                height: 5px;
+            }}
+            QComboBox QAbstractItemView {{
+                font-size: 12px;
+                padding: 4px;
+                min-width: 168px;
+                background: #171B26;
+                color: #E2E8F0;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                border-radius: 10px;
+                selection-background-color: rgba(99, 102, 241, 0.28);
+                selection-color: #FFFFFF;
+                outline: none;
+            }}
         """)
-        self.provider_selector.setFixedSize(112, 24)
+        self.provider_selector.setFixedSize(116, 22)
         self.provider_selector.setToolTip("切换用量来源")
         self.provider_selector.setCurrentIndex(max(0, self.provider_selector.findData(self.prefs.get("selected_provider", "codex"))))
         self.provider_selector.currentIndexChanged.connect(self.provider_changed)
-        top.addStretch(1)
         top.addWidget(self.provider_selector)
-        top.addSpacing(8)
+        top.addStretch(1)
         menu_button = QPushButton("⋯")
+        menu_button.setObjectName("IconBtn")
         menu_button.setToolTip("刷新、设置、退出")
-        menu_button.setFixedSize(24, 24)
-        menu_button.setStyleSheet("padding:0; background:transparent; color:#8e8799; font-size:16px; font-weight:700;")
+        menu_button.setFixedSize(22, 22)
+        menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         menu_button.clicked.connect(lambda: self.show_actions(menu_button))
         top.addWidget(menu_button)
         text.addLayout(top)
         value_row = QHBoxLayout()
-        value_row.setSpacing(5)
+        value_row.setContentsMargins(0, 0, 0, 0)
+        value_row.setSpacing(6)
         self.hero_value = QLabel("—")
-        self.hero_value.setFixedHeight(26)
-        self.hero_value.setStyleSheet("font-size: 22px; font-weight: 600; color: #67577f;")
+        self.hero_value.setFixedHeight(25)
+        self.hero_value.setStyleSheet("font-size: 20px; font-weight: 700; color: #F8FAFC;")
         self.drag.attach(self.hero_value)
         value_row.addWidget(self.hero_value)
         self.hero_caption = QLabel("等待数据")
-        self.hero_caption.setStyleSheet("font-size: 11px; color: #908997;")
+        self.hero_caption.setStyleSheet("font-size: 11px; color: #94A3B8; padding-top: 3px;")
         self.hero_caption.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.drag.attach(self.hero_caption)
         value_row.addWidget(self.hero_caption, 1)
-        self.toggle_button = QPushButton("⌄")
+        self.toggle_button = QPushButton("")
+        self.toggle_button.setObjectName("IconBtn")
+        self.toggle_button.setIcon(QIcon(CHEVRON_ICON))
+        self.toggle_button.setIconSize(QSize(10, 6))
         self.toggle_button.setToolTip("展开 / 收起完整额度")
-        self.toggle_button.setFixedSize(24, 24)
-        self.toggle_button.setStyleSheet("padding: 0; background: transparent; color: #8b849a; font-size: 16px;")
+        self.toggle_button.setFixedSize(22, 22)
+        self.toggle_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_button.clicked.connect(self.toggle)
         value_row.addWidget(self.toggle_button)
         text.addLayout(value_row)
         self.mini_note = QLabel("正在连接…")
-        self.mini_note.setStyleSheet("font-size: 11px; color: #8b8594;")
+        self.mini_note.setStyleSheet("font-size: 10.5px; color: #7D879E;")
         self.mini_note.setFixedHeight(14)
         self.mini_note.linkActivated.connect(lambda _: self.open_api_billing())
         self.drag.attach(self.mini_note)
@@ -292,12 +552,20 @@ class UsagePet(QWidget):
 
         self.details = QWidget()
         d = QVBoxLayout(self.details)
-        d.setContentsMargins(0, 0, 0, 0)
-        d.setSpacing(11)
+        d.setContentsMargins(0, 2, 0, 2)
+        d.setSpacing(10)
+
+        divider = QFrame()
+        divider.setObjectName("Divider")
+        divider.setFixedHeight(1)
+        d.addWidget(divider)
 
         actionbar = QHBoxLayout()
-        self.refresh_btn = QPushButton("↻ 立即刷新")
+        actionbar.setContentsMargins(0, 2, 0, 0)
+        self.refresh_btn = QPushButton("↻  立即刷新")
         self.refresh_btn.setObjectName("Primary")
+        self.refresh_btn.setFixedHeight(32)
+        self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.refresh_btn.clicked.connect(self.manual_refresh)
         actionbar.addWidget(self.refresh_btn)
         d.addLayout(actionbar)
@@ -306,11 +574,14 @@ class UsagePet(QWidget):
         self.api_box = card(d)
         self.settings_dialog = QDialog(self)
         self.settings_dialog.setWindowTitle("用量小猫 · 设置")
-        self.settings_dialog.setFixedWidth(380)
-        self.settings_dialog.setStyleSheet(f"QDialog {{background:{COLOR['bg']};}}" + STYLE)
+        self.settings_dialog.setFixedWidth(392)
+        self.settings_dialog.setStyleSheet(STYLE)
         settings_layout = QVBoxLayout(self.settings_dialog)
-        settings_layout.setContentsMargins(20, 20, 20, 20)
-        settings_layout.setSpacing(14)
+        settings_layout.setContentsMargins(20, 18, 20, 18)
+        settings_layout.setSpacing(12)
+        settings_header = QLabel("设置")
+        settings_header.setObjectName("Title")
+        settings_layout.addWidget(settings_header)
         self.settings_box = card(settings_layout)
         settings_label = QLabel("偏好设置")
         settings_label.setObjectName("Section")
@@ -332,9 +603,12 @@ class UsagePet(QWidget):
         self.settings_box.addWidget(self.autostart)
         self.settings_box.addWidget(caption("额度低于 20%，或 DeepSeek 余额低于 ¥10 时提醒。"))
         self.key_btn = QPushButton("设置 DeepSeek API Key")
+        self.key_btn.setObjectName("Primary")
+        self.key_btn.setFixedHeight(34)
+        self.key_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.key_btn.clicked.connect(self.set_key)
         settings_layout.addWidget(self.key_btn)
-        settings_layout.addWidget(caption("密钥保存在系统密钥环。拖动猫咪或背景可移动窗口，双击可展开或收起。"))
+        settings_layout.addWidget(caption("密钥保存在系统密钥环。按住浮条拖动位置，双击可展开或收起详情。"))
         done = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         done.button(QDialogButtonBox.StandardButton.Close).setText("完成")
         done.rejected.connect(self.settings_dialog.hide)
@@ -367,6 +641,17 @@ class UsagePet(QWidget):
             geo = screen.availableGeometry()
             self.move(geo.right() - 380, geo.top() + 100)
 
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.root.geometry())
+        for expand, dy, alpha in ((3.0, 1.0, 20), (2.0, 0.7, 32), (1.0, 0.4, 46)):
+            shadow = rect.adjusted(-expand, -expand + dy, expand, expand + dy)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, alpha))
+            p.drawRoundedRect(shadow, 20.0 + expand, 20.0 + expand)
+        p.end()
+
     def show_settings(self):
         self.settings_dialog.show()
         self.settings_dialog.raise_()
@@ -379,7 +664,7 @@ class UsagePet(QWidget):
 
     def show_actions(self, anchor):
         menu = QMenu(self)
-        menu.setStyleSheet("QMenu {background: #faf9f6; border: 1px solid #e7e5ed; padding: 5px; border-radius: 8px;} QMenu::item {padding: 7px 16px;} QMenu::item:selected {background: #eeeaf8; border-radius: 5px;}")
+        menu.setStyleSheet(MENU_STYLE)
         menu.addAction("收起详情" if self.expanded else "查看全部额度", self.toggle)
         menu.addAction("刷新用量", self.manual_refresh)
         menu.addAction("设置", self.show_settings)
@@ -450,20 +735,29 @@ class UsagePet(QWidget):
             balance = self.current_web_balance()
             self.hero_caption.setText("组织余额")
             self.hero_value.setText(money(balance["balance"], "USD") if balance else "—")
-            self.hero_value.setStyleSheet("font-size: 21px; font-weight: 600; color: #67577f;")
             self.balance_line.setText("OpenAI 网页当前组织余额；请确认组织与 API Key 对应。" if balance else "在 Chrome 登录余额页，通过扩展连接浮条。")
             self.render_api_balance()
         else:
             self.hero_caption.setText("可用余额")
             self.hero_value.setText(self.summary_deepseek.text())
-            self.hero_value.setStyleSheet("font-size: 21px; font-weight: 600; color: #67577f;")
             if not ds.get("ok"):
                 self.balance_line.setText(ds.get("error", "正在读取 DeepSeek 余额…"))
             else:
                 self.balance_line.setText("充值与赠送余额 · 详情中查看明细")
-        if provider == "codex":
-            self.hero_value.setStyleSheet("font-size: 22px; font-weight: 600; color: #67577f;")
-        self.scene.remaining = limiting["remaining"] if provider == "codex" and codex.get("ok") and self.quota_windows else None
+        remaining_val = limiting["remaining"] if provider == "codex" and codex.get("ok") and self.quota_windows else None
+        if remaining_val is not None and remaining_val <= 10:
+            hero_color = "#FDA4AF"
+        elif remaining_val is not None and remaining_val <= 25:
+            hero_color = "#FDE68A"
+        else:
+            hero_color = "#F8FAFC"
+        hero_size = 20 if provider == "codex" else 18
+        self.hero_value.setStyleSheet(f"font-size: {hero_size}px; font-weight: 700; color: {hero_color};")
+        self.scene.provider = provider
+        self.scene.remaining = remaining_val
+        self.scene.has_value = self.hero_value.text() != "—"
+        _, _, glow_color = status_palette(remaining_val)
+        self.root.set_accent(glow_color)
         self.scene.update()
         self.update_timing()
         self.root_layout.activate()
@@ -506,7 +800,7 @@ class UsagePet(QWidget):
                     note = "网页更新 " + datetime.fromtimestamp(balance["checked_at"]).strftime("%H:%M") + " ↗"
                 else:
                     note = self.web_state_text() + " ↗"
-                self.mini_note.setText('<a href="billing" style="color:#8b8594; text-decoration:none;">' + note + '</a>')
+                self.mini_note.setText('<a href="billing" style="color:#8EA0BD; text-decoration:none;">' + note + '</a>')
             else:
                 self.mini_note.setText("余额接口未适配")
         elif provider == "codex" and codex.get("ok") and self.quota_windows:
@@ -610,15 +904,20 @@ class UsagePet(QWidget):
 
     def render_api_balance(self):
         self.clear_layout(self.api_box)
-        self.api_box.addWidget(QLabel("OpenAI API · 网页组织余额"))
+        title = QLabel("OpenAI API · 网页组织余额")
+        title.setObjectName("Section")
+        self.api_box.addWidget(title)
         balance = self.current_web_balance()
         if balance:
-            self.api_box.addWidget(QLabel(money(balance["balance"], "USD")))
+            bal = QLabel(money(balance["balance"], "USD"))
+            bal.setObjectName("BigBalance")
+            self.api_box.addWidget(bal)
             self.api_box.addWidget(caption("网页读取于 " + datetime.fromtimestamp(balance["checked_at"]).strftime("%m-%d %H:%M")))
         else:
             self.api_box.addWidget(caption(self.web_state_text() + '。在 Chrome 打开官方余额页，扩展中点“使用当前页”可切回正确标签。'))
         self.api_box.addWidget(caption("显示浏览器当前组织余额，不代表单个 Key 的独立预算。页面变化时同步，每分钟刷新查询。"))
         button = QPushButton("连接 Chrome 余额 ↗")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(self.open_api_billing)
         self.api_box.addWidget(button)
 
@@ -641,6 +940,7 @@ class UsagePet(QWidget):
             return
         tray = QSystemTrayIcon(QIcon(str(APP_DIR / "assets" / "pet.svg")), self)
         menu = QMenu()
+        menu.setStyleSheet(MENU_STYLE)
         show = menu.addAction("显示 / 隐藏宠物")
         show.triggered.connect(lambda: self.hide() if self.isVisible() else self.show_and_raise())
         settings = menu.addAction("设置")
@@ -683,7 +983,7 @@ class UsagePet(QWidget):
         self.expanded = not self.expanded
         self.setFixedWidth(320 if self.expanded else 240)
         self.scroll.setVisible(self.expanded)
-        self.toggle_button.setText("⌃" if self.expanded else "⌄")
+        self.toggle_button.setIcon(QIcon(CHEVRON_UP_ICON if self.expanded else CHEVRON_ICON))
         self.root_layout.activate()
         self.adjustSize()
         QTimer.singleShot(0, self.adjustSize)
